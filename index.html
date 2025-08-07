@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>핀볼 게임</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        body {
+            background: #1a1a2e;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            font-family: 'Press Start 2P', cursive;
+            color: #e0e1dd;
+            overflow: hidden;
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+
+        #game-canvas {
+            background: #0f3460;
+            border-radius: 20px;
+            box-shadow: 0 0 30px rgba(255, 255, 255, 0.2);
+            border: 5px solid #e94560;
+        }
+
+        .info-panel {
+            background-color: #16213e;
+            padding: 15px 25px;
+            border-radius: 15px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+            border: 2px solid #e94560;
+        }
+
+        h1 {
+            color: #e94560;
+            text-shadow: 3px 3px 0px #0f3460;
+            margin: 0 0 10px 0;
+        }
+
+        #score {
+            font-size: 1.5em;
+            color: #fce38a;
+        }
+        
+        #instructions {
+            margin-top: 20px;
+            font-size: 0.8em;
+            color: #b8b8b8;
+            line-height: 1.6;
+        }
+
+        #instructions span {
+            font-weight: bold;
+            color: #fce38a;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <div class="info-panel">
+            <h1>PINBALL</h1>
+            <div id="score">SCORE: 0</div>
+        </div>
+        <canvas id="game-canvas"></canvas>
+        <div id="instructions">
+            <span>←</span> / <span>→</span>: 플리퍼 조작<br>
+            <span>↓</span>: 플런저 당기고 떼서 발사
+        </div>
+    </div>
+
+    <!-- Matter.js 라이브러리 로드 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+
+    <script>
+        // Matter.js 모듈 가져오기
+        const { Engine, Render, Runner, World, Bodies, Body, Events, Composite, Constraint } = Matter;
+
+        // 게임 변수 설정
+        const canvasElement = document.getElementById('game-canvas');
+        const scoreElement = document.getElementById('score');
+        const width = 600;
+        const height = 800;
+        let score = 0;
+        let isBallReady = true;
+
+        // Matter.js 엔진 생성
+        const engine = Engine.create();
+        const world = engine.world;
+        world.gravity.y = 1.2;
+
+        // 렌더러 생성
+        const render = Render.create({
+            canvas: canvasElement,
+            engine: engine,
+            options: {
+                width: width,
+                height: height,
+                wireframes: false,
+                background: '#0f3460',
+            }
+        });
+
+        // 러너 생성 및 실행
+        const runner = Runner.create();
+        Runner.run(runner, engine);
+
+        // --- 게임 요소 생성 ---
+
+        const wallOptions = {
+            isStatic: true,
+            render: { fillStyle: '#533483' }
+        };
+        const flipperY = height - 120;
+
+        // 벽 및 구조물 생성
+        World.add(world, [
+            Bodies.rectangle(width / 2, 0, width, 20, wallOptions),
+            Bodies.rectangle(width / 2, height, width, 20, wallOptions),
+            Bodies.rectangle(0, height / 2, 20, height, wallOptions),
+            Bodies.rectangle(width, height / 2, 20, height, wallOptions),
+            Bodies.rectangle(width - 25, height / 2 + 150, 10, height, wallOptions),
+            Bodies.rectangle(width - 55, height / 2, 10, height - 150, wallOptions),
+            Bodies.rectangle(100, 150, 200, 10, { ...wallOptions, angle: -Math.PI / 6 }),
+            Bodies.rectangle(width - 100, 150, 200, 10, { ...wallOptions, angle: Math.PI / 6 }),
+            Bodies.rectangle(width / 2, 450, 300, 10, { ...wallOptions, angle: -Math.PI / 12 }),
+            Bodies.rectangle(width / 2, 450, 300, 10, { ...wallOptions, angle: Math.PI / 12 }),
+            Bodies.rectangle(120, height - 180, 250, 20, { ...wallOptions, angle: Math.PI / 4 }),
+            Bodies.rectangle(width - 120, height - 180, 250, 20, { ...wallOptions, angle: -Math.PI / 4 }),
+            Bodies.rectangle(width / 2, height - 30, 150, 10, { isStatic: true, isSensor: true, label: 'gutter' }),
+            // 플리퍼 스토퍼 (떨림 방지 및 안정적인 위치 고정)
+            Bodies.rectangle(width / 2 - 80, flipperY + 30, 60, 10, { ...wallOptions, angle: Math.PI / 4, render: { visible: false } }),
+            Bodies.rectangle(width / 2 + 80, flipperY + 30, 60, 10, { ...wallOptions, angle: -Math.PI / 4, render: { visible: false } })
+        ]);
+
+        // 범퍼
+        const bumperOptions = {
+            isStatic: true,
+            restitution: 1.5,
+            label: 'bumper',
+            render: { fillStyle: '#e94560', strokeStyle: '#ffffff', lineWidth: 3 }
+        };
+        World.add(world, [
+            Bodies.circle(width / 2, 250, 30, bumperOptions),
+            Bodies.circle(width / 2 - 100, 350, 25, bumperOptions),
+            Bodies.circle(width / 2 + 100, 350, 25, bumperOptions),
+            Bodies.circle(200, 100, 20, bumperOptions),
+            Bodies.circle(width - 200, 100, 20, bumperOptions),
+        ]);
+
+        // 플리퍼
+        const flipperWidth = 100;
+        const flipperHeight = 20;
+        const flipperOptions = {
+            label: 'flipper',
+            density: 0.06, // 밀도 증가로 힘 전달력 향상
+            restitution: 0.5,
+            friction: 0.8, // 마찰력 증가로 안정성 확보
+            frictionAir: 0.05, // 공기 저항으로 안정성 확보
+            render: { fillStyle: '#fce38a' }
+        };
+
+        const leftFlipper = Bodies.rectangle(width / 2 - 60, flipperY, flipperWidth, flipperHeight, flipperOptions);
+        const leftFlipperPivot = Constraint.create({
+            pointA: { x: width / 2 - 110, y: flipperY },
+            bodyB: leftFlipper,
+            pointB: { x: -flipperWidth / 2, y: 0 },
+            stiffness: 0.9
+        });
+
+        const rightFlipper = Bodies.rectangle(width / 2 + 60, flipperY, flipperWidth, flipperHeight, flipperOptions);
+        const rightFlipperPivot = Constraint.create({
+            pointA: { x: width / 2 + 110, y: flipperY },
+            bodyB: rightFlipper,
+            pointB: { x: flipperWidth / 2, y: 0 },
+            stiffness: 0.9
+        });
+        
+        World.add(world, [leftFlipper, leftFlipperPivot, rightFlipper, rightFlipperPivot]);
+
+        // 플런저
+        const plunger = Bodies.rectangle(width - 40, height - 50, 20, 100, {
+            isStatic: true,
+            label: 'plunger',
+            render: { fillStyle: '#e94560' }
+        });
+        World.add(world, plunger);
+
+        // 핀볼
+        let pinball;
+        function createPinball() {
+            if (pinball) {
+                World.remove(world, pinball);
+            }
+            pinball = Bodies.circle(width - 40, height - 100, 12, {
+                label: 'pinball',
+                restitution: 0.3,
+                friction: 0.1,
+                density: 0.01,
+                render: { fillStyle: '#fce38a' }
+            });
+            World.add(world, pinball);
+        }
+        createPinball();
+
+        // --- 컨트롤 및 이벤트 ---
+
+        document.addEventListener('keydown', (event) => {
+            if (event.repeat) return;
+            if (event.key === 'ArrowLeft') {
+                Body.setAngularVelocity(leftFlipper, -0.7); // 더 강한 회전력
+            } else if (event.key === 'ArrowRight') {
+                Body.setAngularVelocity(rightFlipper, 0.7); // 더 강한 회전력
+            } else if (event.key === 'ArrowDown') {
+                if (isBallReady) {
+                    // 플런저를 더 깊게 당김
+                    Body.setPosition(plunger, { x: width - 40, y: height - 10 });
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (event) => {
+            if (event.key === 'ArrowLeft') {
+                Body.setAngularVelocity(leftFlipper, 0); // 키를 떼면 회전 멈춤
+            } else if (event.key === 'ArrowRight') {
+                Body.setAngularVelocity(rightFlipper, 0); // 키를 떼면 회전 멈춤
+            } else if (event.key === 'ArrowDown') {
+                if (isBallReady) {
+                    // 플런저 원위치
+                    Body.setPosition(plunger, { x: width - 40, y: height - 50 });
+                    // 공을 강력하게 발사
+                    Body.setVelocity(pinball, { x: 0, y: -38 });
+                    isBallReady = false;
+                }
+            }
+        });
+        
+        Events.on(engine, 'collisionStart', (event) => {
+            const pairs = event.pairs;
+            pairs.forEach(pair => {
+                const { bodyA, bodyB } = pair;
+                if (bodyA.label === 'pinball' || bodyB.label === 'pinball') {
+                    const otherBody = bodyA.label === 'pinball' ? bodyB : bodyA;
+                    if (otherBody.label === 'bumper') {
+                        score += 100;
+                        updateScore();
+                        otherBody.render.fillStyle = '#ffdd00';
+                        setTimeout(() => { otherBody.render.fillStyle = '#e94560'; }, 100);
+                    } else if (otherBody.label === 'gutter') {
+                        resetGame();
+                    }
+                }
+            });
+        });
+
+        function updateScore() {
+            scoreElement.textContent = `SCORE: ${score}`;
+        }
+
+        function resetGame() {
+            createPinball();
+            isBallReady = true;
+            score = 0;
+            updateScore();
+        }
+
+        Render.run(render);
+    </script>
+</body>
+</html>
